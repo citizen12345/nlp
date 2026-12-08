@@ -1,0 +1,703 @@
+NLP PRACTICALS | EXPERIMENTS 1-12 | REVISED
+Google Colab revision code
+Run each experiment in a fresh notebook, cells in order. Run pip cells only once per notebook. Internet is needed for first-time package, corpus and model downloads. Use meaningful nonempty input. Model outputs can vary. Experiment 9 source is missing; its summarization code is provisional. Python syntax checked; external models and datasets not run end-to-end. Run the installation and setup before each problem. Comments beginning # %% indicate separate cells. Do not run all 12 experiments in a single cell.
+
+## EXPERIMENT 1 - Text cleaning
+# Sample: Hello! This is a test 123. Visit https://example.com
+# %% Cell 1 - Setup
+!pip -q install nltk
+import nltk, re
+from nltk.tokenize import word_tokenize
+from nltk.corpus import stopwords
+nltk.download('punkt_tab')
+nltk.download('stopwords')
+sw = set(stopwords.words('english'))
+# %% Cell 2 - Problem 1: Basic cleaning
+text = input('Enter text: ')
+tokens = word_tokenize(text.lower())
+clean = [w for w in tokens if w.isalpha() and w not in sw]
+print('Tokens:', tokens)
+print('Clean:', clean)
+# %% Cell 3 - Problem 2: Remove URLs as well
+text = input('Enter text: ')
+text = re.sub(r'https?://\S+|www\.\S+', ' ', text)
+tokens = word_tokenize(text.lower())
+clean = [w for w in tokens if w.isalpha() and w not in sw]
+print('Tokens:', tokens)
+print('Clean:', clean)
+
+## EXPERIMENT 2 - Review and resume vectorization
+# Review: The products are good and the delivery is fast.
+# Resume: I know Python, Java and Python programming.
+# %% Cell 1 - Setup
+!pip -q install nltk textblob langdetect scikit-learn
+import nltk
+from nltk.tokenize import word_tokenize
+from nltk.corpus import stopwords
+from nltk.stem import WordNetLemmatizer
+from textblob import TextBlob
+from langdetect import detect, LangDetectException
+from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+for resource in ['punkt_tab', 'stopwords', 'wordnet']:
+    nltk.download(resource)
+sw = set(stopwords.words('english'))
+lm = WordNetLemmatizer()
+# %% Cell 2 - Problem 1: Review preprocessing + TF-IDF
+text = input('Enter English review: ')
+try:
+    language = detect(text)
+except LangDetectException:
+    language = 'unknown'
+if language == 'en':
+    print('Valid English')
+    text = str(TextBlob(text.lower()).correct())
+    print('Corrected:', text)
+    tokens = word_tokenize(text)
+    print('Tokens:', tokens)
+    clean = [w for w in tokens if w.isalpha() and w not in sw]
+    print('Filtered:', clean)
+    words = [lm.lemmatize(w) for w in clean]
+    print('Lemmas:', words)
+    if words:
+        v = TfidfVectorizer(token_pattern=r'(?u)\b\w+\b')
+        x = v.fit_transform([' '.join(words)])
+        print(v.get_feature_names_out(), x.toarray())
+    else:
+        print('No words left')
+else:
+    print('English review required')
+# %% Cell 3 - Problem 2: Resume + BoW
+text = input('Enter resume: ')
+# Optional spelling correction (not required; can alter names and skills).
+# text = str(TextBlob(text.lower()).correct())
+tokens = word_tokenize(text.lower())
+print('Tokens:', tokens)
+clean = [w for w in tokens if w.isalpha() and w not in sw]
+print('Filtered:', clean)
+if clean:
+    v = CountVectorizer(token_pattern=r'(?u)\b\w+\b')
+    x = v.fit_transform([' '.join(clean)])
+    print('Features:', v.get_feature_names_out())
+    print('BoW:', x.toarray())
+else:
+    print('No words left')
+
+## EXPERIMENT 3 - Word2Vec, FastText and GloVe
+# Similarity: python, coding. Similar/OOV: python, machine, pythonzzzz.
+# %% Cell 1 - Setup and corpus
+!pip -q install gensim numpy
+from gensim.models import Word2Vec, FastText
+import gensim.downloader as api
+sentences = ['i love python', 'i love coding', 'python is used for ai',
+             'students learn python', 'machine learning uses python',
+             'coding is fun', 'cricket is a popular sport',
+             'football is a popular sport', 'students play cricket',
+             'students play football']
+data = [s.split() for s in sentences]
+# %% Cell 2 - Problem 1: Train and load models
+w2v = Word2Vec(data, vector_size=20, window=2, min_count=1,
+               workers=1, seed=42, epochs=50)
+ft = FastText(data, vector_size=20, window=2, min_count=1,
+              workers=1, seed=42, epochs=50, bucket=10000)
+# Genuine pretrained GloVe, not manually assigned vectors
+glove = api.load('glove-wiki-gigaword-50')
+models = {'Word2Vec': w2v.wv, 'FastText': ft.wv, 'GloVe': glove}
+# %% Cell 3 - Compare similarity and display vectors
+a = input('First word: ').lower().strip()
+b = input('Second word: ').lower().strip()
+for name, m in models.items():
+    if a and b and a in m and b in m:
+        print(name, 'vector:', m[a][:5])
+        print('Similarity:', m.similarity(a, b))
+    else:
+        print(name, 'Word not found')
+# %% Cell 4 - Problem 2: Similar words, rare and OOV
+# Run for python, machine, pythonzzzz (known, rare, unseen).
+w = input('Word: ').lower().strip()
+for name, m in models.items():
+    print(name, 'In training vocabulary:', w in m.key_to_index)
+    if w and w in m:
+        print('Vector:', m[w][:5])
+        print('Similar:', m.most_similar(w, topn=3))
+    else:
+        print('No vector')
+# Tiny local corpus vs pretrained GloVe is not a fair accuracy benchmark.
+# FastText can infer unseen vectors, but meaning is not guaranteed.
+
+## EXPERIMENT 4 - N-grams and NLP pipeline
+# Prediction paragraph: i love python and i love coding and i love python
+# Bigram input: love; trigram input: i love
+# Pipeline: Rahul Sharma works at Google in Mumbai.
+# %% Cell 1 - Setup
+!pip -q install nltk spacy scikit-learn
+!python -m spacy download en_core_web_sm
+import nltk, spacy
+from nltk import bigrams, trigrams, word_tokenize
+from collections import Counter
+from nltk.corpus import stopwords
+from nltk.stem import WordNetLemmatizer
+from sklearn.feature_extraction.text import TfidfVectorizer
+for resource in ['punkt_tab', 'stopwords', 'wordnet']:
+    nltk.download(resource)
+nlp = spacy.load('en_core_web_sm')
+# %% Cell 2 - Problem 1: Generate N-grams
+text = input('Training paragraph: ')
+tokens = word_tokenize(text.lower())
+bi, tri = list(bigrams(tokens)), list(trigrams(tokens))
+print('Tokens:', tokens)
+print('Bigrams:', bi)
+print('Trigrams:', tri)
+# %% Cell 3 - Predict next word
+w = input('One word: ').lower().strip()
+r = Counter(b for a, b in bi if a == w)
+print('Possible:', r)
+print('Prediction:', r.most_common(1)[0][0] if r else 'None')
+w = input('Two words: ').lower().split()
+r = Counter(c for a, b, c in tri if [a, b] == w)
+print('Possible:', r)
+print('Prediction:', r.most_common(1)[0][0] if r else 'None')
+# %% Cell 4 - Problem 2: Preprocessing
+text = input('Enter paragraph: ')
+tokens = word_tokenize(text.lower())
+sw = set(stopwords.words('english'))
+clean = [w for w in tokens if w.isalpha() and w not in sw]
+lm = WordNetLemmatizer()
+words = [lm.lemmatize(w) for w in clean]
+print('Tokens:', tokens)
+print('Filtered:', clean)
+print('Lemmas:', words)
+print('Bigrams:', list(bigrams(words)))
+# %% Cell 5 - Neural NER + TF-IDF
+# Use original text for NER to preserve names and context.
+for e in nlp(text).ents:
+    if e.label_ in ['PERSON', 'ORG', 'GPE', 'LOC']:
+        print(e.text, e.label_)
+if words:
+    v = TfidfVectorizer(token_pattern=r'(?u)\b\w+\b')
+    x = v.fit_transform([' '.join(words)])
+    print(v.get_feature_names_out(), x.toarray())
+
+## EXPERIMENT 5 - NER anonymization and integrated NLP
+# Sample: Rahul Sharma works at Google in Mumbai. Machine learning is fun.
+# Students use Python for developing applications. Select python for Word2Vec.
+# %% Cell 1 - Setup
+!pip -q install nltk spacy scikit-learn textblob langdetect gensim transformers
+!python -m spacy download en_core_web_sm
+import nltk, spacy
+from nltk import word_tokenize, bigrams, trigrams
+from nltk.corpus import stopwords
+from nltk.stem import WordNetLemmatizer
+from textblob import TextBlob
+from langdetect import detect, LangDetectException
+from sklearn.feature_extraction.text import (
+    CountVectorizer, TfidfVectorizer, HashingVectorizer)
+from gensim.models import Word2Vec
+from transformers import BertTokenizer
+for resource in ['punkt_tab', 'stopwords', 'wordnet']:
+    nltk.download(resource)
+nlp = spacy.load('en_core_web_sm')
+# %% Cell 2 - Problem 1: Hide person and organization names
+text = input('Enter paragraph: ')
+# Replace from right to left to preserve character offsets.
+for e in reversed(list(nlp(text).ents)):
+    if e.label_ in ['PERSON', 'ORG']:
+        text = text[:e.start_char] + '<' + e.label_ + '>' + text[e.end_char:]
+print('Anonymized:', text)
+# %% Cell 3 - Problem 2: Validate and preprocess
+text = input('Enter English news paragraph: ')
+try:
+    valid = detect(text) == 'en'
+except LangDetectException:
+    valid = False
+if not valid:
+    raise ValueError('Enter English text and rerun this cell')
+print('Valid English')
+corrected = str(TextBlob(text).correct())
+print('Corrected:', corrected)
+# Tokenization
+tokens = word_tokenize(corrected.lower())
+print('Tokens:', tokens)
+# N-grams before stop word removal: preserve original word sequence.
+print('Bigrams:', list(bigrams(tokens)))
+print('Trigrams:', list(trigrams(tokens)))
+# Filtration
+sw = set(stopwords.words('english'))
+clean = [w for w in tokens if w.isalpha() and w not in sw]
+# Lemmatization
+lm = WordNetLemmatizer()
+words = [lm.lemmatize(w) for w in clean]
+print('Filtered:', clean)
+print('Lemmas:', words)
+# %% Cell 4 - NER and three vectorizers
+for e in nlp(text).ents:
+    if e.label_ in ['PERSON', 'ORG', 'GPE', 'LOC']:
+        print(e.text, e.label_)
+if not words:
+    raise ValueError('No cleaned words; use a longer paragraph')
+# Bag of Words
+v = CountVectorizer(token_pattern=r'(?u)\b\w+\b')
+x = v.fit_transform([' '.join(words)])
+print('Features:', v.get_feature_names_out())
+print('BoW:', x.toarray())
+# TF-IDF
+v = TfidfVectorizer(token_pattern=r'(?u)\b\w+\b')
+x = v.fit_transform([' '.join(words)])
+print('Features:', v.get_feature_names_out())
+print('TF-IDF:', x.toarray())
+# Hashing
+v = HashingVectorizer(n_features=8, alternate_sign=False)
+x = v.transform([' '.join(words)])
+print('Hashing:', x.toarray())
+# %% Cell 5 - Word2Vec and WordPiece
+m = Word2Vec([words], vector_size=20, min_count=1, window=2)
+w = input('Select cleaned word: ').lower().strip()
+print(m.wv[w] if w in m.wv else 'Not in vocabulary')
+bert = BertTokenizer.from_pretrained('bert-base-uncased')
+print('WordPiece:', bert.tokenize(corrected))
+
+## EXPERIMENT 6 - Rule-based, HMM and neural POS tagging
+# %% Cell 1 - Setup
+!pip -q install nltk spacy spacy-transformers scikit-learn pandas matplotlib
+!python -m spacy download en_core_web_trf
+import nltk, spacy, time, pandas as pd
+import matplotlib.pyplot as plt
+from nltk.corpus import treebank
+from nltk.tag import HiddenMarkovModelTrainer
+from nltk.probability import LidstoneProbDist
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support
+for resource in ['treebank', 'universal_tagset']:
+    nltk.download(resource)
+# %% Cell 2 - Problem 1: Lexicon and rules
+lex = {'i':'PRON','you':'PRON','we':'PRON','they':'PRON',
+       'the':'DET','a':'DET','this':'DET','my':'DET',
+       'will':'AUX','can':'AUX','to':'PART','is':'VERB',
+       'book':'NOUN','watch':'NOUN','light':'NOUN','present':'NOUN',
+       'room':'NOUN','gift':'NOUN','bag':'NOUN','food':'NOUN',
+       'read':'VERB','see':'VERB','open':'VERB','carry':'VERB',
+       'need':'VERB','like':'VERB','bright':'ADJ','now':'ADV'}
+amb = {'book':['NOUN','VERB'], 'can':['NOUN','AUX','VERB'],
+       'watch':['NOUN','VERB'], 'light':['NOUN','VERB','ADJ'],
+       'present':['NOUN','VERB','ADJ']}
+def tag(sentence):
+    words = sentence.lower().split()
+    tags = []
+    for i, w in enumerate(words):
+        prev = words[i-1] if i else ''
+        nxt = words[i+1] if i+1 < len(words) else ''
+        p = lex.get(w, 'NOUN')
+        if w in amb:
+            if prev in ['the','a','this','my']:
+                p = 'ADJ' if w in ['light','present'] and nxt in lex and lex[nxt]=='NOUN' else 'NOUN'
+            elif w == 'can' and prev in ['i','you','we','they']:
+                p = 'AUX'
+            elif prev in ['i','you','we','they','to','will','can']:
+                p = 'VERB'
+        tags.append(p)
+    return tags
+# %% Cell 3 - 20 test sentences with expected tags
+# Labels correspond to each word, in order.
+tests = [
+ ('i book the room','PRON VERB DET NOUN'),
+ ('the book is bright','DET NOUN VERB ADJ'),
+ ('we will book','PRON AUX VERB'),
+ ('read my book','VERB DET NOUN'),
+ ('i can read','PRON AUX VERB'),
+ ('open the can','VERB DET NOUN'),
+ ('we can see','PRON AUX VERB'),
+ ('they can food','PRON VERB NOUN'),
+ ('i watch you','PRON VERB PRON'),
+ ('my watch is bright','DET NOUN VERB ADJ'),
+ ('we will watch','PRON AUX VERB'),
+ ('see the watch','VERB DET NOUN'),
+ ('the light is bright','DET NOUN VERB ADJ'),
+ ('we light the room','PRON VERB DET NOUN'),
+ ('a light bag','DET ADJ NOUN'),
+ ('light the room','VERB DET NOUN'),
+ ('i present the gift','PRON VERB DET NOUN'),
+ ('the present is bright','DET NOUN VERB ADJ'),
+ ('the present room','DET ADJ NOUN'),
+ ('present the gift','VERB DET NOUN')]
+y, pred = [], []
+for s, expected in tests:
+    gold, p = expected.split(), tag(s)
+    y.extend(gold); pred.extend(p)
+    print(s, list(zip(s.split(), p)))
+    if gold != p:
+        print('FAIL:', [(w,a,b) for w,a,b in zip(s.split(),gold,p) if a!=b])
+print('Accuracy:', accuracy_score(y, pred))
+print('Failures: fixed rules miss imperative verbs and can as a main verb.')
+# %% Cell 4 - Problem 2: Train HMM and load transformer
+sents = treebank.tagged_sents(tagset='universal')
+train, test = sents[:-200], sents[-200:]
+vocab = {w for s in train for w,t in s}
+# Map rare training words to UNK so unseen words have a learned emission.
+from collections import Counter
+freq = Counter(w for s in train for w,t in s)
+train = [[(w if freq[w]>1 else '<UNK>', t) for w,t in s] for s in train]
+hmm = HiddenMarkovModelTrainer().train_supervised(
+    train, estimator=lambda fd,b: LidstoneProbDist(fd, 0.1, b))
+nlp = spacy.load('en_core_web_trf', disable=['parser','ner','lemmatizer'])
+# %% Cell 5 - Evaluate both on the same 200 sentences
+# Use gold token boundaries to avoid mismatched token counts.
+from spacy.tokens import Doc
+words = [[w for w,t in s] for s in test]
+gold = [t for s in test for w,t in s]
+oov = [w not in vocab for s in words for w in s]
+start = time.perf_counter()
+hp = [t for s in words for w,t in hmm.tag([w if freq[w]>1 else '<UNK>' for w in s])]
+ht = time.perf_counter()-start
+# Convert Penn Treebank fine tags to the NLTK universal tagset.
+from nltk.tag.mapping import map_tag
+start = time.perf_counter()
+npred = [map_tag('en-ptb','universal',t.tag_) for d in
+         nlp.pipe((Doc(nlp.vocab, words=s) for s in words), batch_size=8)
+         for t in d]
+nt = time.perf_counter()-start
+# %% Cell 6 - Metrics, OOV and graphs
+rows = []
+for name, p, sec in [('HMM',hp,ht), ('Transformer',npred,nt)]:
+    pr,rc,f1,_ = precision_recall_fscore_support(gold,p,average='weighted',zero_division=0)
+    unknown = [a==b for a,b,o in zip(gold,p,oov) if o]
+    rows.append([name,accuracy_score(gold,p),pr,rc,f1,sec,
+                 sum(unknown)/len(unknown) if unknown else float('nan')])
+r = pd.DataFrame(rows,columns=['Model','Accuracy','Precision','Recall','F1','Seconds','OOV accuracy']).set_index('Model')
+print(r.round(3))
+r[['Accuracy','Precision','Recall','F1','OOV accuracy']].plot.bar(rot=0)
+plt.ylim(0,1); plt.show()
+r['Seconds'].plot.bar(rot=0); plt.ylabel('Seconds'); plt.show()
+# Examine actual errors including ambiguous words and unseen words.
+flat = [w for s in words for w in s]
+errors = pd.DataFrame({'Word':flat,'Actual':gold,'HMM':hp,'Neural':npred,'OOV':oov})
+print(errors[(errors.Actual!=errors.HMM)|(errors.Actual!=errors.Neural)].head(15))
+# Compare ambiguous words when they occur in the test set.
+print(errors[errors.Word.str.lower().isin(amb)].head(15))
+print('HMM uses transition/emission probabilities; transformer uses context.')
+print('Discussion:', input('Compare measured accuracy, speed and OOV errors: '))
+# OOV is relative to HMM training corpus, not transformer pretraining.
+
+## EXPERIMENT 7 - Dependency parsing
+# %% Cell 1 - Setup
+!pip -q install spacy
+!python -m spacy download en_core_web_sm
+import spacy
+from spacy import displacy
+nlp = spacy.load('en_core_web_sm')
+# %% Cell 2 - Parse sentence and display relationships
+text = input('Enter sentence: ')
+doc = nlp(text)
+for t in doc:
+    print(t.text, t.pos_, t.dep_, t.head.text)
+# %% Cell 3 - Subject, verb, object and tree
+for t in doc:
+    if t.dep_ in ['nsubj','nsubjpass','csubj']:
+        print('Subject:', t.text)
+    if t.dep_ == 'ROOT':
+        print('Main verb/predicate:', t.text)
+    if t.dep_ in ['dobj','obj','iobj','dative']:
+        print('Object:', t.text)
+displacy.render(doc, style='dep', jupyter=True)
+# Example: The student submitted the assignment before the deadline.
+
+## EXPERIMENT 8 - Dependency vs constituency parsing
+# %% Cell 1 - Setup
+!pip -q install nltk spacy
+!python -m spacy download en_core_web_sm
+import nltk, spacy
+from spacy import displacy
+nlp = spacy.load('en_core_web_sm')
+# %% Cell 2 - Dependency parsing
+# Try: The small boy likes the big dog in the park
+sentence = input('Enter sentence: ')
+doc = nlp(sentence)
+for t in doc:
+    print(t.text, '-->', t.head.text, t.dep_)
+count = sum(t.dep_ != 'ROOT' for t in doc)
+print('Dependency relations:', count)
+displacy.render(doc, style='dep', jupyter=True)
+# %% Cell 3 - Constituency grammar and parse tree
+grammar = nltk.CFG.fromstring('''
+S -> NP VP
+NP -> Det N | Det Adj N
+VP -> V NP | V NP PP | V
+PP -> P NP
+Det -> 'the' | 'a'
+Adj -> 'small' | 'big'
+N -> 'cat' | 'dog' | 'boy' | 'girl' | 'park'
+V -> 'sees' | 'likes' | 'runs'
+P -> 'in' | 'on' | 'near'
+''')
+parser = nltk.ChartParser(grammar)
+try:
+    tree = next(parser.parse([t.text.lower() for t in doc if not t.is_punct]), None)
+except ValueError:
+    tree = None
+if tree:
+    tree.pretty_print()
+    phrases = [s.label() for s in tree.subtrees()
+               if s.label() in ['NP','VP','PP','ADJP','ADVP']]
+    print('Phrase types:', phrases)
+    print('Phrase count:', len(phrases))
+else:
+    print('No parse: use words and structures covered by the CFG')
+print('Dependency: word-to-word links. Constituency: phrase groups.')
+
+## EXPERIMENT 9 - Summarization with prompts (PROVISIONAL)
+# Sample: Solar energy is renewable. Solar panels convert sunlight into electricity.
+# This reduces dependence on fossil fuels and can lower emissions.
+# Source file not supplied. This is a practice version, not verified Exp 9.
+# %% Cell 1 - Setup
+!pip -q install transformers torch sentencepiece
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+name = 'google/flan-t5-small'
+tok = AutoTokenizer.from_pretrained(name)
+model = AutoModelForSeq2SeqLM.from_pretrained(name)
+def generate(prompt):
+    x = tok(prompt, return_tensors='pt', truncation=True, max_length=512)
+    y = model.generate(**x, max_new_tokens=100)
+    return tok.decode(y[0], skip_special_tokens=True)
+# %% Cell 2 - Compare three prompts
+text = input('Enter paragraph: ')
+prompts = ['Summarize the following text:',
+           'Summarize the following text in 50 words:',
+           'Act as a teacher and summarize the key concepts:']
+for i,p in enumerate(prompts,1):
+    s = generate(p+' '+text)
+    print(i,s,'\nWords:',len(s.split()))
+print('Original words:',len(text.split()))
+# %% Cell 3 - Modify prompt and select best
+p = input('Modified prompt: ')
+print(generate(p+' '+text))
+print('Compare factual accuracy, coverage, clarity and brevity.')
+print('Best prompt:',input('Enter best prompt number and reason: '))
+
+## EXPERIMENT 10 - Rule-based vs neural English-Hindi translation
+# Sample: Rahul will attend the conference in Mumbai tomorrow.
+# %% Cell 1 - Setup
+!pip -q install transformers torch sentencepiece spacy
+!python -m spacy download en_core_web_sm
+import re, spacy
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+nlp = spacy.load('en_core_web_sm')
+name = 'google/flan-t5-base'
+tok = AutoTokenizer.from_pretrained(name)
+model = AutoModelForSeq2SeqLM.from_pretrained(name)
+# %% Cell 2 - Dictionary and rule-based translation
+# Dictionary is intentionally small; unknown tokens remain unchanged.
+d = {'the':'', 'teacher':'शिक्षक','explains':'समझाते हैं',
+     'natural':'प्राकृतिक','language':'भाषा','processing':'प्रसंस्करण',
+     'will':'गा','attend':'भाग लेना','conference':'सम्मेलन',
+     'in':'में','tomorrow':'कल','laboratory':'प्रयोगशाला',
+     'starts':'शुरू होती है','at':'पर','ten':'दस',
+     "o'clock":'बजे','artificial':'कृत्रिम','intelligence':'बुद्धिमत्ता',
+     'is':'है','changing':'बदल रही','modern':'आधुनिक','education':'शिक्षा'}
+text = input('English sentence: ')
+doc = nlp(text)
+protected = {t.i for e in doc.ents if e.label_ in ['PERSON','ORG','GPE','LOC'] for t in e}
+protected.update(t.i for t in doc if t.pos_=='PROPN' or any(c.isdigit() for c in t.text) or t.is_punct)
+rule = ''.join((t.text if t.i in protected else d.get(t.text.lower(),t.text)) + t.whitespace_ for t in doc).strip()
+# %% Cell 3 - Neural translation with protected tokens
+# Translate complete unprotected spans; copy names, numbers and punctuation.
+# This ensures literal preservation, but may reduce translation fluency.
+def translate(span):
+    if not span.strip():
+        return span
+    x = tok('Translate English to Hindi: '+span, return_tensors='pt',
+            truncation=True, max_length=512)
+    y = model.generate(**x, max_new_tokens=128, num_beams=4)
+    return tok.decode(y[0], skip_special_tokens=True)
+parts, pending = [], []
+for t in doc:
+    if t.i in protected:
+        if pending:
+            parts.append(translate(' '.join(pending)))
+            pending = []
+        parts.append(t.text)
+    else:
+        pending.append(t.text)
+if pending:
+    parts.append(translate(' '.join(pending)))
+neural = ' '.join(parts)
+neural = re.sub(r'\s+([,.!?;:])', r'\1', neural)
+print('Original:', text)
+print('Rule based:', rule)
+print('Neural:', neural)
+# NER can miss names; FLAN-T5 may produce imperfect Hindi.
+
+## EXPERIMENT 11 - Restaurant booking chatbot
+# Sample: I want to book a table for four people tomorrow.
+# Time: 7 PM; seating: indoor; name: Rahul.
+# %% Cell 1 - Extract intent and booking details (standard library only)
+import re
+numbers = dict(zip('one two three four five six seven eight nine ten'.split(),range(1,11)))
+def extract(text, booking):
+    s = text.lower()
+    m = re.search(r'\b(today|tomorrow|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b',s)
+    if m: booking['date'] = m.group()
+    m = re.search(r'\b(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(?:am|pm)\b',s)
+    if m: booking['time'] = m.group().upper()
+    m = re.search(r'\b(\d+|'+ '|'.join(numbers)+r')\s*(?:people|persons?|guests?)\b',s)
+    if m:
+        w=m.group(1)
+        if int(numbers.get(w,w)) > 0:
+            booking['people']=str(numbers.get(w,w))
+    m = re.search(r'\b(indoor|outdoor)\b',s)
+    if m: booking['seating'] = m.group()
+    m = re.search(r'\b(?:my name is|name:)\s*([A-Za-z]+(?: [A-Za-z]+)?)(?=[,.!]|$)',text,re.I)
+    if m: booking['name'] = m.group(1)
+# %% Cell 2 - Dialogue, memory and confirmation
+booking = dict.fromkeys(['name','date','time','people','seating'])
+print('Bot: Welcome! How can I help?')
+text = input('You: ')
+if re.search(r'\b(book|booking|reserve|reservation|table)\b',text,re.I):
+    extract(text,booking)
+    for field in booking:
+        while not booking[field]:
+            answer = input('Bot: Enter '+field+': ').strip()
+            extract(answer,booking)
+            if not booking[field] and answer:
+                if field=='people' and (answer.isdigit() or answer.lower() in numbers):
+                    n=int(numbers.get(answer.lower(),answer))
+                    if n>0: booking[field]=str(n)
+                elif field not in ['people','seating','time']:
+                    booking[field]=answer
+    print('Summary:',booking)
+    field = input('Modify name/date/time/people/seating, or no: ').lower()
+    if field in booking:
+        new = input('New '+field+': ').strip()
+        updated = dict.fromkeys(booking)
+        extract(new, updated)
+        if field=='people' and (new.isdigit() or new.lower() in numbers):
+            n=int(numbers.get(new.lower(),new))
+            if n>0: updated[field]=str(n)
+        elif field in ['name','date'] and new:
+            updated[field]=new
+        if updated[field]: booking[field]=updated[field]
+        else: print('Invalid change; previous value retained')
+    print('Final summary:',booking)
+    print('Confirmed (demo only)' if input('Confirm? yes/no: ').lower()=='yes' else 'Cancelled')
+else:
+    print('Bot: Booking intent not found')
+
+## EXPERIMENT 12 - Quiz question generation and prompt comparison
+# %% Cell 1 - Setup
+!pip -q install transformers torch sentencepiece
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM, set_seed
+set_seed(42)
+name = 'google/flan-t5-small'
+tok = AutoTokenizer.from_pretrained(name)
+model = AutoModelForSeq2SeqLM.from_pretrained(name)
+# %% Cell 2 - Generate and compare questions
+text = input('Enter study material: ')
+prompts = ['Generate one quiz question.',
+           'Generate one concept or application based quiz question.']
+for p in prompts:
+    print('\nPrompt:', p)
+    x = tok(p + ' Return only the question. Study material: ' + text,
+            return_tensors='pt', truncation=True, max_length=512)
+    # Generate multiple candidates, then keep distinct question-shaped outputs.
+    y = model.generate(**x, max_new_tokens=60, do_sample=True,
+                       temperature=0.8, num_return_sequences=15)
+    questions = []
+    for q in tok.batch_decode(y, skip_special_tokens=True):
+        q = q.strip()
+        if q.endswith('?') and q.lower() not in [w.lower() for w in questions]:
+            questions.append(q)
+    for i,q in enumerate(questions[:5],1):
+        print(f'{i}. {q}')
+    if len(questions) < 5:
+        print('Fewer than five distinct questions; try a richer paragraph or rerun.')
+# Compare the actual results, not assumed model quality.
+print('Better prompt and reason:', input('Compare relevance, clarity, variety and coverage: '))
+# Sample input: Machine learning is a branch of AI. Supervised learning uses labelled
+# data. Unsupervised learning uses unlabelled data. Regression predicts continuous
+# values. Classification predicts categories. Reinforcement learning uses rewards.
+# A question mark alone does not guarantee relevance or correctness.
+
+
+## Generic Code
+
+
+# 1. Import libraries
+import re
+import string
+
+from sklearn.model_selection import train_test_split
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report
+
+# 2. Load your dataset
+# X = list of text documents
+# y = corresponding labels
+
+# Example:
+X = [
+    "I love this product",
+    "This is a terrible experience",
+    "Amazing quality and excellent service",
+    "Very bad product"
+]
+
+y = [1, 0, 1, 0]  # 1 = Positive, 0 = Negative
+
+
+# 3. Text cleaning
+def clean_text(text):
+    text = text.lower()
+    text = re.sub(r'http\S+|www\S+', '', text)
+    text = re.sub(r'\S+@\S+', '', text)
+    text = re.sub(r'\d+', '', text)
+    text = text.translate(
+        str.maketrans('', '', string.punctuation)
+    )
+    text = re.sub(r'\s+', ' ', text)
+    return text.strip()
+
+X = [clean_text(text) for text in X]
+
+
+# 4. Split dataset
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+
+# 5. TF-IDF vectorization
+vectorizer = TfidfVectorizer(
+    ngram_range=(1, 2),
+    max_features=5000
+)
+
+X_train_vec = vectorizer.fit_transform(X_train)
+X_test_vec = vectorizer.transform(X_test)
+
+
+# 6. Initialize ML model
+model = RandomForestClassifier(
+    n_estimators=100,
+    random_state=42
+)
+
+
+# 7. Train model
+model.fit(X_train_vec, y_train)
+
+
+# 8. Predict
+y_pred = model.predict(X_test_vec)
+
+
+# 9. Evaluate
+print("Accuracy:", accuracy_score(y_test, y_pred))
+print(classification_report(y_test, y_pred))
+
+
+# 10. Predict new text
+new_text = ["This product is amazing"]
+
+new_text = [clean_text(text) for text in new_text]
+new_vector = vectorizer.transform(new_text)
+
+prediction = model.predict(new_vector)
+
+print("Prediction:", prediction[0])
