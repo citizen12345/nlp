@@ -1,0 +1,183 @@
+import pandas as pd
+df = pd.read_csv("Datafiniti_Hotel_Reviews.csv")
+df = df[["reviews.text", "reviews.rating"]]
+# print(df.head().to_string())
+print(df["reviews.rating"].unique())
+
+# Converting ratings to Sentiment
+
+def sentiment(rating):
+    if rating >= 4:
+        return "Positive"
+    elif rating <= 2:
+        return "Negative"
+    else:
+        return "Neutral"
+df["sentiment"] = df["reviews.rating"].apply(sentiment)
+
+# Text Preprocessing
+
+import nltk, re, string
+nltk.download('punkt')
+nltk.download('punkt_tab')
+def preprocess(text):
+  text = str(text).lower()
+  text = re.sub(r"https?://\S+|www\.\S+", "", text) # Remove emails
+  text = re.sub(r"\S+@\S+", "", text) # Remove Emails
+  text = re.sub(r"\d+", "", text) # Remove Numbers
+  text = re.sub(r"\s+", " ", text) # Remove extra whitespace
+  text = text.translate(str.maketrans("", "", string.punctuation)) # Remove punctuation
+  return text.strip()
+df["reviews.text"] = df["reviews.text"].apply(preprocess)
+
+# Tokenization
+
+from nltk.tokenize import word_tokenize
+df["tokens"] = df["reviews.text"].apply(word_tokenize)
+print(df["tokens"])
+
+# Tf-idf vectorizer
+
+from sklearn.feature_extraction.text import TfidfVectorizer
+vectorizer = TfidfVectorizer()
+X = vectorizer.fit_transform(df["reviews.text"])
+y = df["sentiment"]
+# print(X)
+
+# Logistic Regressor
+
+from sklearn.model_selection import train_test_split
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import classification_report, confusion_matrix
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+model = LogisticRegression(max_iter=1000, class_weight="balanced")
+model.fit(X_train, y_train)
+y_pred = model.predict(X_test)
+print("Classification Report:")
+print(classification_report(y_test, y_pred))
+print("Confusion Matrix:")
+print(confusion_matrix(y_test, y_pred))
+
+# Random Forest
+
+from sklearn.ensemble import RandomForestClassifier
+model = RandomForestClassifier(
+    n_estimators=100,
+    random_state=42
+)
+model.fit(X_train, y_train)
+y_pred = model.predict(X_test)
+print("Classification Report:")
+print(classification_report(y_test, y_pred))
+print("Confusion Matrix:")
+print(confusion_matrix(y_test, y_pred))
+
+# checking imbalances
+
+print(df["target"].value_counts())
+print(df["target"].value_counts(normalize=True) * 100)
+import matplotlib.pyplot as plt
+df["target"].value_counts().plot(kind="bar")
+plt.xlabel("Class")
+plt.ylabel("Number of samples")
+plt.show()
+
+# Predicting
+
+reviews = [
+    "This product is absolutely amazing!",
+    "This product is terrible. I hate it.",
+    "The product is okay, nothing special."
+]
+reviews_tfidf = vectorizer.transform(reviews)
+predictions = model.predict(reviews_tfidf)
+for review, prediction in zip(reviews, predictions):
+    print("Review:", review)
+    print("Sentiment:", prediction)
+    print()
+
+##############
+
+import pandas as pd
+df = pd.read_csv("storybook.csv")
+df = df[["sentence"]]
+print(df)
+
+import nltk, re, string
+
+nltk.download('punkt')
+nltk.download('punkt_tab')
+
+# Text Preprocessing
+
+def preprocess(text):
+  text = re.sub(r"https?://\S+|www\.\S+", "", text)
+  text = re.sub(r"\S+@\S+", "", text)
+  text = re.sub(r"\d+", "", text)
+  text = re.sub(r"\s+", " ", text)
+  return text.strip()
+df["sentence"] = df["sentence"].apply(preprocess)
+print(df)
+
+# Tokenization
+
+from nltk.tokenize import word_tokenize
+df["tokens"] = df["sentence"].apply(word_tokenize)
+print(df["tokens"])
+
+# Stemming
+
+from nltk.stem import PorterStemmer
+stemmer = PorterStemmer()
+def stem_tokens(tokens):
+  return [stemmer.stem(token) for token in tokens]
+df["stemmed_tokens"] = df["tokens"].apply(stem_tokens)
+print(df["stemmed_tokens"])
+
+# Lemmatization
+
+import spacy
+nlp = spacy.load("en_core_web_sm")
+def lemmatize_tokens(text):
+    doc = nlp(text)
+    return [(token.text, token.pos_, token.lemma_) for token in doc]
+df["Lemmatization"] = df["sentence"].apply(lemmatize_tokens)
+
+import nltk
+from nltk.stem import WordNetLemmatizer
+nltk.download("averaged_perceptron_tagger_eng")
+nltk.download("wordnet")
+nltk.download("punkt_tab")
+lemmatizer = WordNetLemmatizer()
+def get_wordnet_pos(tag):
+    if tag.startswith("J"):
+        return "a"
+    elif tag.startswith("V"):
+        return "v"
+    elif tag.startswith("N"):
+        return "n"
+    elif tag.startswith("R"):
+        return "r"
+    return "n"
+def lemmatize_tokens(text):
+    tokens = nltk.word_tokenize(text)
+    tagged_tokens = nltk.pos_tag(tokens)
+    return [
+        (word, tag, lemmatizer.lemmatize(word, get_wordnet_pos(tag)))
+        for word, tag in tagged_tokens
+    ]
+df["Lemmatization_NLTK"] = df["sentence"].apply(lemmatize_tokens)
+print(df[["sentence", "Lemmatization_NLTK"]].head())
+
+# classification report
+
+y_pred = df["Lemmatization_NLTK"]
+y_true = actual_df["Lemmatization"]
+from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+print("Accuracy:", accuracy_score(y_true, y_pred))
+print("Precision:", precision_score(y_true, y_pred, average="weighted"))
+print("Recall:", recall_score(y_true, y_pred, average="weighted"))
+print("F1 Score:", f1_score(y_true, y_pred, average="weighted"))
